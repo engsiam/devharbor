@@ -1,0 +1,14 @@
+[package]
+name = "devharbor-cli"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "DevHarbor CLI — ports, processes, .env and PATH from the terminal"
+
+[[bin]]
+name = "devharbor"
+path = "src/main.rs"
+
+[dependencies]
+devharbor-core = { path = "../devharbor-core" }

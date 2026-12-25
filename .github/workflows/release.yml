@@ -1,0 +1,97 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    name: Build & publish (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            args: --bundles nsis,msi
+            cli: devharbor-cli-windows-x64.zip
+          - name: macOS (Universal)
+            os: macos-latest
+            args: --target universal-apple-darwin --bundles dmg,app
+            cli: devharbor-cli-macos-arm64.tar.gz
+            clitarget: aarch64-apple-darwin
+          - name: Linux
+            os: ubuntu-22.04
+            args: --bundles appimage,deb
+            cli: devharbor-cli-linux-x64.tar.gz
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Add macOS Rust targets
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            src-tauri -> target
+      - name: Install Linux system dependencies
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libxdo-dev
+      - run: npm ci
+      - name: Build app and create GitHub Release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "DevHarbor ${{ github.ref_name }}"
+          releaseBody: |
+            ⚓ **DevHarbor ${{ github.ref_name }}** — ports, processes, .env and PATH for developers. Windows, macOS and Linux.
+
+            **Download:**
+            - Windows: `DevHarbor_*_x64-setup.exe` (recommended) or `.msi`
+            - macOS: `.dmg` (Apple Silicon + Intel). Unsigned build: first launch right-click the app → Open.
+            - Linux: `.AppImage` or `.deb`
+            - CLI: `devharbor-cli-*` for your platform
+
+            See which process owns which port and kill it in one click. Browse processes with CPU/RAM, edit .env files with secrets masked (backup first), and spot missing/duplicate PATH entries.
+            No ads, no telemetry, MIT licensed.
+
+            Windows SmartScreen note: the installer is not yet Authenticode-signed. If SmartScreen appears: More info → Run anyway.
+
+            By Md. Shohrab Hossain / INFINISOFT TECHNOLOGY — https://infinisoftech.com
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}
+      - name: Build CLI
+        shell: bash
+        run: |
+          if [ -n "${{ matrix.clitarget }}" ]; then
+            cargo build --release -p devharbor-cli --target ${{ matrix.clitarget }}
+            mkdir -p target/release && cp target/${{ matrix.clitarget }}/release/devharbor target/release/devharbor
+          else
+            cargo build --release -p devharbor-cli
+          fi
+      - name: Package and upload CLI (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          Compress-Archive -Path target/release/devharbor.exe -DestinationPath ${{ matrix.cli }}
+          gh release upload "${{ github.ref_name }}" ${{ matrix.cli }} --clobber
+      - name: Package and upload CLI (macOS/Linux)
+        if: matrix.os != 'windows-latest'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tar -czf ${{ matrix.cli }} -C target/release devharbor
+          gh release upload "${{ github.ref_name }}" ${{ matrix.cli }} --clobber

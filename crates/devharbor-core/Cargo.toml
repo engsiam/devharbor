@@ -1,0 +1,11 @@
+[package]
+name = "devharbor-core"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "DevHarbor core — ports, processes, .env and PATH inspection for developers"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+sysinfo = "0.33"
